@@ -20,6 +20,13 @@ class ViewsTestCase(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertTemplateUsed(response, 'main_v2.html')
 
+    def test_main_page_puts_unrated_strains_last(self):
+        unrated = StrainFactory.create(active=True, main=True, rating=None)
+        rated = StrainFactory.create(active=True, main=True, rating=4.5)
+
+        response = self.client.get(reverse('main_page'))
+        self.assertEqual(list(response.context['strains']), [rated, unrated])
+
     def test_strain_detail_view_exists(self):
         strain = StrainFactory.create()
 

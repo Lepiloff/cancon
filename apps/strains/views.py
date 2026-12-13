@@ -2,7 +2,7 @@ import re
 
 from bs4 import BeautifulSoup
 
-from django.db.models import Q, Max, Prefetch
+from django.db.models import F, Q, Max, Prefetch
 from django.shortcuts import render, redirect, get_object_or_404
 from django.template.loader import render_to_string
 from django.http import HttpResponse
@@ -44,7 +44,7 @@ def custom_page_not_found_view(request, exception):
 
 
 def main_page(request):
-    strains = Strain.objects.filter(active=True, main=True).order_by('-rating')[:8]
+    strains = Strain.objects.filter(active=True, main=True).order_by(F('rating').desc(nulls_last=True))[:8]
     articles = Article.objects.exclude(category__name__in=['TOP 10', 'Terpenes']).order_by('-created_at')[:6]
     context = {
         'strains': strains,
@@ -536,7 +536,7 @@ def terpene_detail(request, slug):
         # Prioritize strains where this is the dominant terpene
         dominant = list(
             Strain.objects.filter(dominant_terpene__in=matched_terpenes, active=True)
-            .order_by('-rating')
+            .order_by(F('rating').desc(nulls_last=True))
             .distinct()[:limit]
         )
         if len(dominant) < limit:
@@ -545,7 +545,7 @@ def terpene_detail(request, slug):
             filler = list(
                 Strain.objects.filter(other_terpenes__in=matched_terpenes, active=True)
                 .exclude(pk__in=exclude_ids)
-                .order_by('-rating')
+                .order_by(F('rating').desc(nulls_last=True))
                 .distinct()[:(limit - len(dominant))]
             )
             terpene_strains = dominant + filler
