@@ -35,14 +35,8 @@
 </style>
 {% endblock %}
 
-{% block global_css %}
-<link rel="preload" as="style" href="{% static 'css/bundle_v2.css' %}" onload="this.onload=null;this.rel='stylesheet'">
-<noscript><link rel="stylesheet" type="text/css" href="{% static 'css/bundle_v2.css' %}"></noscript>
-{% endblock global_css %}
-
 {% block extra_css %}
-<link rel="preload" as="style" href="{% static 'css/strain-detail-v2.css' %}?v=4" onload="this.onload=null;this.rel='stylesheet'">
-<noscript><link rel="stylesheet" type="text/css" href="{% static 'css/strain-detail-v2.css' %}?v=4"></noscript>
+<link rel="stylesheet" type="text/css" href="{% static 'css/strain-detail-v2.css' %}?v=4" />
 {% endblock %}
 
 {% block content %}
