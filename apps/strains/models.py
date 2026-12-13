@@ -120,7 +120,9 @@ class Strain(BaseText, TranslationMixin):
         if additional_properties:
             data['additionalProperty'] = additional_properties
 
-        if self.rating is not None:
+        # Google rejects ratingValue outside [worstRating, bestRating];
+        # Leafly imports store 0 for strains without reviews.
+        if self.rating is not None and 1 <= self.rating <= 5:
             data['aggregateRating'] = {
                 '@type': 'AggregateRating',
                 'ratingValue': str(self.rating),

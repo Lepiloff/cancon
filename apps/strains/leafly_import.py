@@ -195,7 +195,7 @@ class LeaflyParser:
             review_count=review_count_fallback,
         )
 
-        rating = self._parse_rating(soup)
+        rating = self._normalize_rating(self._parse_rating(soup))
         thc = self._parse_percentage(soup, 'THC')
         cbd = self._parse_percentage(soup, 'CBD')
         cbg = self._parse_percentage(soup, 'CBG')
@@ -460,7 +460,9 @@ class LeaflyParser:
             return None
 
         category = self.CATEGORY_MAP.get(str(category).lower(), category)
-        rating = self._parse_decimal_from_text(strain.get('rating'), Decimal('0.1'))
+        rating = self._normalize_rating(
+            self._parse_decimal_from_text(strain.get('rating'), Decimal('0.1'))
+        )
 
         cannabinoids = strain.get('cannabinoids', {}) or {}
         thc = self._parse_decimal_from_text(
@@ -558,6 +560,12 @@ class LeaflyParser:
     def _strip_html(self, text: str) -> str:
         soup = BeautifulSoup(text or '', 'html.parser')
         return soup.get_text(' ', strip=True)
+
+    def _normalize_rating(self, rating: Optional[Decimal]) -> Optional[Decimal]:
+        # Leafly reports 0 for strains without reviews; keep only the 1-5 scale.
+        if rating is None or not (1 <= rating <= 5):
+            return None
+        return rating
 
     def _parse_rating(self, soup: BeautifulSoup) -> Optional[Decimal]:
         for script in soup.find_all('script', attrs={'type': 'application/ld+json'}):
