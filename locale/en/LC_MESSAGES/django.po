@@ -372,10 +372,10 @@ msgstr ""
 "finder, terpenes, THC, CBD"
 
 msgid ""
-"AI Budtender: recomendaciones personalizadas de cannabis con IA. Más de 500 "
+"AI Budtender: recomendaciones personalizadas de cannabis con IA. Más de 5000 "
 "variedades con efectos, terpenos y datos de THC/CBD."
 msgstr ""
-"AI Budtender: personalized cannabis recommendations powered by AI. 500+ "
+"AI Budtender: personalized cannabis recommendations powered by AI. 5000+ "
 "strains with effects, terpenes, and THC/CBD data."
 
 msgid ""
