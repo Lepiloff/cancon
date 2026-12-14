@@ -37,7 +37,7 @@
 
   /* Typography */
   --font-display: 'Syne', sans-serif;
-  --font-body: 'DM Sans', sans-serif;
+  --font-body: 'DM Sans', 'DM Sans Fallback Roboto', 'DM Sans Fallback Arial', sans-serif;
 
   /* Borders */
   --border-subtle: rgba(255, 255, 255, 0.08);
