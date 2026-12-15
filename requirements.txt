@@ -40,5 +40,8 @@ urllib3==2.8.0
 django-allauth[socialaccount]==65.14.1
 sentry-sdk[django]==2.25.1
 celery[redis]==5.4.0
+# celery 5.4 leaves kombu unbounded below 6.0; kombu 5.7 needs redis-py>=6.4
+# and crash-loops the worker with redis 5.2.1 (2026-12-14). Bump together.
+kombu==5.6.2
 redis==5.2.1
 django-anymail[brevo]==12.0
