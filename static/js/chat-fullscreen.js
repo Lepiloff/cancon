@@ -339,7 +339,7 @@
         ];
         for (var c = 0; c < cann.length; c++) {
             var val = strain[cann[c].key];
-            if (val && parseFloat(val) > 0) {
+            if (val != null && val !== '' && Number.isFinite(Number(val))) {
                 cannabinoids += '<span class="chat-strain-card__cannabinoid">' +
                     '<span class="chat-strain-card__cannabinoid-label">' + cann[c].label + '</span>' +
                     '<span class="chat-strain-card__cannabinoid-value">' + escapeHtml(parseFloat(val).toFixed(1)) + '%</span>' +
@@ -495,6 +495,9 @@
         };
         var sid = getSessionId();
         if (sid) payload.session_id = sid;
+        if (window.crypto && window.crypto.randomUUID) {
+            payload.request_id = window.crypto.randomUUID();
+        }
 
         var headers = {
             'Content-Type': 'application/json',
@@ -595,8 +598,11 @@
                         var data = JSON.parse(line.slice(6));
 
                         if (data.type === 'metadata') {
-                            if (data.session_id) setSessionId(data.session_id);
-                            if (data.data && data.data.session_id) setSessionId(data.data.session_id);
+                            var sessionId = (data.data && data.data.session_id) || data.session_id;
+                            if (sessionId) {
+                                payload.session_id = sessionId;
+                                setSessionId(sessionId);
+                            }
 
                             var strains = null;
                             if (data.data && data.data.recommended_strains) strains = data.data.recommended_strains;
@@ -626,10 +632,11 @@
                             }
 
                         } else if (data.type === 'error') {
+                            finalized = true;
                             typingEl.remove();
                             if (streamBubble) streamBubble.remove();
                             addErrorMessage(data.message || cfg.errConnection || 'Connection error');
-                            finalize();
+                            unlockSend();
                             return;
 
                         } else if (data.type === 'done') {
@@ -641,12 +648,24 @@
                 }
             }
 
+            function retryInterruptedStream() {
+                if (finalized) return;
+                finalized = true;
+                typingEl.remove();
+                if (streamBubble) streamBubble.remove();
+                if (payload.request_id) {
+                    handleBlockingFallback(cfg.errConnection);
+                } else {
+                    addErrorMessage(cfg.errConnection || 'Connection error');
+                    unlockSend();
+                }
+            }
+
             function readChunk() {
                 reader.read().then(function(result) {
                     if (result.done) {
                         if (buffer.trim()) processLines(buffer);
-                        try { typingEl.remove(); } catch(e) {}
-                        finalize();
+                        retryInterruptedStream();
                         return;
                     }
                     buffer += decoder.decode(result.value, {stream: true});
@@ -655,12 +674,7 @@
                     processLines(lines.join('\n'));
                     readChunk();
                 }).catch(function() {
-                    if (!streamBubble) typingEl.remove();
-                    if (!fullText && streamBubble) {
-                        streamBubble.remove();
-                        addErrorMessage(cfg.errConnection || 'Connection error');
-                    }
-                    finalize();
+                    retryInterruptedStream();
                 });
             }
 

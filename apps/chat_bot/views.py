@@ -21,6 +21,10 @@ from .models import ChatConfiguration, APIKey, ChatSession, ChatMessage
 from .rate_limiter import check_rate_limit, RateLimitExceeded
 import json
 import requests
+from uuid import UUID, uuid4
+from django.db import transaction
+from django.db.models import F
+from django.utils.crypto import salted_hmac
 import time
 import logging
 
@@ -89,6 +93,62 @@ def _get_reusable_chat_session(request, session_id, client_ip):
     return session
 
 
+def _chat_attempt(request, data, client_ip, api_key=None):
+    """Keep the original session even if the stream fails before metadata."""
+    try:
+        request_id = UUID(str(data.get('request_id')))
+    except ValueError:
+        request_id = uuid4()
+    sid = data.get('session_id')
+    session = _get_reusable_chat_session(request, sid, client_ip)
+    if session:
+        return session, request_id
+    user = request.user if request.user.is_authenticated else None
+    defaults = dict(user=user, ip_address=client_ip,
+                    user_agent=request.META.get('HTTP_USER_AGENT', ''), api_key=api_key)
+    if not sid and data.get('request_id'):
+        # Never use a client-supplied ID as the session key.
+        key = f'{request_id}:{client_ip}:{user.pk if user else "-"}'
+        digest = salted_hmac('chat.first.turn', key, algorithm='sha256').digest()
+        session, created = ChatSession.objects.get_or_create(
+            session_id=UUID(bytes=digest[:16], version=4), defaults=defaults,
+        )
+        if created or (session.is_active and _can_reuse_chat_session(session, request, client_ip)):
+            return session, request_id
+    return ChatSession.objects.create(**defaults), request_id
+
+
+@transaction.atomic
+def _save_turn(session, request_id, message, metadata, text, client_ip, duration):
+    """Write a completed user/assistant pair once, regardless of transport."""
+    if not text:
+        return
+    session = ChatSession.objects.select_for_update().get(pk=session.pk)
+    if session.messages.filter(request_id=request_id).exists():
+        return
+    filters = metadata.get('filters_applied') or {}
+    warnings = metadata.get('warnings') or []
+    status = filters.get('outcome') or 'completed'
+    if metadata.get('is_fallback'):
+        status = 'analysis_unavailable'
+    elif warnings:
+        status = warnings[0]
+    common = dict(session=session, request_id=request_id, ip_address=client_ip)
+    ChatMessage.objects.create(message_type='user', content=message, **common)
+    ChatMessage.objects.create(
+        message_type='ai', content=text, response_status=status,
+        analysis_source=filters.get('analysis_source'),
+        recommended_strains=metadata.get('recommended_strains', []),
+        api_response_time_ms=duration,
+        query_type=metadata.get('query_type', 'unknown'),
+        detected_intent=metadata.get('detected_intent'),
+        confidence_score=metadata.get('confidence'), **common,
+    )
+    session.message_count = F('message_count') + 2
+    session.language = metadata.get('language') or session.language
+    session.save(update_fields=['message_count', 'language', 'last_activity_at'])
+
+
 @method_decorator(csrf_exempt, name='dispatch')
 class ChatConfigView(View):
     """Get current chat configuration for frontend"""
@@ -148,7 +208,6 @@ class ChatProxyView(View):
                 data = json.loads(request.body)
                 message = data.get('message', '').strip()
                 history = data.get('history', [])
-                session_id = data.get('session_id')
             except json.JSONDecodeError:
                 return JsonResponse({'error': 'Invalid JSON data'}, status=400)
             
@@ -161,27 +220,8 @@ class ChatProxyView(View):
                     'error': f'Message too long. Maximum {max_length} characters.'
                 }, status=400)
 
-            # Get or create chat session (client_ip already retrieved for rate limiting)
-            user_agent = request.META.get('HTTP_USER_AGENT', '')
-            
-            session = _get_reusable_chat_session(request, session_id, client_ip)
+            session, request_id = _chat_attempt(request, data, client_ip, api_key)
 
-            if not session:
-                session = ChatSession.objects.create(
-                    user=request.user if request.user.is_authenticated else None,
-                    ip_address=client_ip,
-                    user_agent=user_agent,
-                    api_key=api_key
-                )
-            
-            # Log user message
-            ChatMessage.objects.create(
-                session=session,
-                message_type='user',
-                content=message,
-                ip_address=client_ip
-            )
-            
             # Forward request to canagent API
             api_start_time = time.time()
             
@@ -199,6 +239,7 @@ class ChatProxyView(View):
 
             payload = {
                 'message': message,
+                'request_id': str(request_id),
                 'history': history[-config.max_history:],  # Limit history
                 'session_id': str(session.session_id),  # Use Django session_id, not client's
                 'source_platform': 'cannamente',  # Platform identification
@@ -218,35 +259,9 @@ class ChatProxyView(View):
                 if response.status_code == 200:
                     response_data = response.json()
                     
-                    # Context-Aware Architecture v2.0 - Handle session_id from canagent
-                    canagent_session_id = response_data.get('session_id')
-                    if canagent_session_id and canagent_session_id != str(session.session_id):
-                        # Update our session ID to match canagent's session ID
-                        session.session_id = canagent_session_id
-                        session.save(update_fields=['session_id'])
-                    
-                    # Log AI response with analysis metadata
-                    ChatMessage.objects.create(
-                        session=session,
-                        message_type='ai',
-                        content=response_data.get('response', ''),
-                        recommended_strains=response_data.get('recommended_strains', []),
-                        api_response_time_ms=api_response_time,
-                        query_type=response_data.get('query_type', 'unknown'),
-                        detected_intent=response_data.get('detected_intent'),
-                        confidence_score=response_data.get('confidence'),
-                        ip_address=client_ip
-                    )
-                    
-                    # Update session with Context-Aware metadata
-                    session.message_count += 2  # User message + AI response
-                    if response_data.get('language'):
-                        session.language = response_data.get('language')
-                    session.save(update_fields=['message_count', 'last_activity_at', 'language'])
-                    
-                    # Ensure session ID is included in response (use canagent's session ID)
-                    response_data['session_id'] = canagent_session_id or str(session.session_id)
-                    
+                    response_data['session_id'] = str(session.session_id)
+                    _save_turn(session, request_id, message, response_data,
+                               response_data.get('response'), client_ip, api_response_time)
                     return JsonResponse(response_data)
                 
                 else:
@@ -260,8 +275,8 @@ class ChatProxyView(View):
                     )
                     return JsonResponse({'error': error_msg}, status=response.status_code)
                     
-            except requests.exceptions.RequestException as e:
-                error_msg = f"Failed to connect to AI service: {str(e)}"
+            except requests.exceptions.RequestException:
+                error_msg = "Failed to connect to AI service"
                 ChatMessage.objects.create(
                     session=session,
                     message_type='error',
@@ -311,7 +326,6 @@ class ChatStreamView(View):
             try:
                 data = json.loads(request.body)
                 message = data.get('message', '').strip()
-                session_id = data.get('session_id')
             except json.JSONDecodeError:
                 def _bad_json():
                     yield f'data: {json.dumps({"type": "error", "message": "Invalid JSON"})}\n\n'
@@ -322,16 +336,9 @@ class ChatStreamView(View):
                     yield f'data: {json.dumps({"type": "error", "message": "Message is required"})}\n\n'
                 return StreamingHttpResponse(_no_message(), content_type='text/event-stream', status=400)
 
-            # Create / retrieve Django session for analytics
-            user_agent = request.META.get('HTTP_USER_AGENT', '')
-            django_session = _get_reusable_chat_session(request, session_id, client_ip)
-
-            if not django_session:
-                django_session = ChatSession.objects.create(
-                    user=request.user if request.user.is_authenticated else None,
-                    ip_address=client_ip,
-                    user_agent=user_agent,
-                )
+            if len(message) > getattr(settings, 'CHAT_MAX_MESSAGE_LENGTH', 2000):
+                return JsonResponse({'error': 'Message too long'}, status=400)
+            django_session, request_id = _chat_attempt(request, data, client_ip)
 
             canagent_url = f"{config.api_base_url}/api/v1/chat/ask/stream"
             headers = {'Content-Type': 'application/json'}
@@ -343,6 +350,7 @@ class ChatStreamView(View):
 
             payload = {
                 'message': message,
+                'request_id': str(request_id),
                 'session_id': str(django_session.session_id),
                 'language': final_language,
                 'source_platform': 'cannamente',
@@ -363,7 +371,8 @@ class ChatStreamView(View):
                         timeout=60,
                         stream=True,
                     ) as r:
-                        for raw_line in r.iter_lines(decode_unicode=True):
+                        r.raise_for_status()
+                        for raw_line in r.iter_lines(chunk_size=None, decode_unicode=True):
                             if raw_line and raw_line.startswith('data: '):
                                 try:
                                     chunk = json.loads(raw_line[6:])
@@ -376,51 +385,32 @@ class ChatStreamView(View):
                                 if chunk_type == 'metadata':
                                     meta = chunk.get('data', {})
                                     metadata.update(meta)
-                                    canagent_sid = meta.get('session_id')
-                                    if canagent_sid and str(django_session.session_id) != canagent_sid:
-                                        django_session.session_id = canagent_sid
-                                    django_session.message_count += 2
-                                    if meta.get('language'):
-                                        django_session.language = meta.get('language')
-                                    django_session.save(update_fields=[
-                                        'session_id', 'message_count', 'last_activity_at', 'language'
-                                    ])
 
                                 elif chunk_type == 'response_chunk':
-                                    text = chunk.get('text', '')
+                                    text = chunk.get('text') or chunk.get('content')
                                     if text:
                                         response_chunks.append(text)
 
                                 elif chunk_type == 'done':
-                                    # Write ChatMessage records before yielding done
-                                    api_response_time = int((time.time() - api_start_time) * 1000)
+                                    if chunk.get('warnings'):
+                                        metadata['warnings'] = chunk['warnings']
+                                    text = ''.join(response_chunks) or metadata.get('response')
                                     try:
-                                        ChatMessage.objects.create(
-                                            session=django_session,
-                                            message_type='user',
-                                            content=message,
-                                            ip_address=client_ip
+                                        _save_turn(
+                                            django_session, request_id, message, metadata, text,
+                                            client_ip, int((time.time() - api_start_time) * 1000),
                                         )
-                                        ChatMessage.objects.create(
-                                            session=django_session,
-                                            message_type='ai',
-                                            content=''.join(response_chunks),
-                                            recommended_strains=metadata.get('recommended_strains'),
-                                            api_response_time_ms=api_response_time,
-                                            query_type=metadata.get('query_type', 'unknown'),
-                                            detected_intent=metadata.get('detected_intent'),
-                                            confidence_score=metadata.get('confidence'),
-                                            ip_address=client_ip
-                                        )
-                                    except Exception:
-                                        logger.exception("Failed to save chat messages for stream")
+                                    except Exception as exc:
+                                        logger.error("Stream log failed (%s)", type(exc).__name__)
+                                    yield f"{raw_line}\n\n"
+                                    return
 
                                 yield f"{raw_line}\n\n"
 
                             elif raw_line:
                                 yield f"{raw_line}\n\n"
-                except requests.exceptions.RequestException as e:
-                    yield f'data: {json.dumps({"type": "error", "message": f"AI service unavailable: {str(e)}"})}\n\n'
+                except requests.exceptions.RequestException:
+                    yield f'data: {json.dumps({"type": "error", "message": "AI service unavailable"})}\n\n'
 
             response = StreamingHttpResponse(event_stream(), content_type='text/event-stream')
             response['Cache-Control'] = 'no-cache'
