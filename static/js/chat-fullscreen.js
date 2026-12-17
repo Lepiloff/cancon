@@ -320,10 +320,18 @@
 
     // --- Strain cards ------------------------------------------------------------
 
-    function strainUrl(absoluteUrl) {
-        if (!absoluteUrl) return '#';
-        try { return new URL(absoluteUrl).pathname; }
-        catch(e) { return absoluteUrl; }
+    function strainUrl(value) {
+        if (!value) return '#';
+        try {
+            // Saved cards may come from a different interface language.
+            var url = new URL(value, window.location.origin);
+            var match = url.pathname.match(/^\/(?:en\/)?strain\/([a-zA-Z0-9_-]+)\/?$/);
+            if (!match || !/^https?:$/.test(url.protocol)) return '#';
+            var prefix = getPageLanguage() === 'en' ? '/en' : '';
+            return prefix + '/strain/' + match[1] + '/';
+        } catch (e) {
+            return '#';
+        }
     }
 
     function createStrainCardHTML(strain) {
