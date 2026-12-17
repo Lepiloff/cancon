@@ -130,6 +130,9 @@ class ChatMessage(models.Model):
     ]
 
     session = models.ForeignKey(ChatSession, on_delete=models.CASCADE, related_name='messages')
+    request_id = models.UUIDField(null=True, blank=True, editable=False)
+    response_status = models.CharField(max_length=32, null=True, blank=True, editable=False)
+    analysis_source = models.CharField(max_length=16, null=True, blank=True, editable=False)
     message_type = models.CharField(max_length=10, choices=MESSAGE_TYPES)
     content = models.TextField()
 
@@ -153,6 +156,10 @@ class ChatMessage(models.Model):
         verbose_name = 'Chat Message'
         verbose_name_plural = 'Chat Messages'
         ordering = ['timestamp']
+        constraints = [
+            models.UniqueConstraint(fields=['session', 'request_id', 'message_type'],
+                                    name='chat_message_once_per_request'),
+        ]
         indexes = [
             models.Index(fields=['session', 'timestamp']),
         ]
