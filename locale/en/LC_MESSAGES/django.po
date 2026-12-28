@@ -31,16 +31,68 @@ msgstr "High"
 msgid "Confirmar correo electrónico"
 msgstr "Confirm email address"
 
-#, fuzzy, python-format
-#| msgid ""
-#| "Por favor confirma que <strong>%(email)s</strong> es tu dirección de "
-#| "correo electrónico."
+msgid "Bienvenido a Cannamente — confirma tu correo"
+msgstr "Welcome to Cannamente — confirm your email"
+
+msgid "Confirma tu correo en Cannamente"
+msgstr "Confirm your email on Cannamente"
+
+msgid "Hola"
+msgstr "Hello"
+
+msgid "Tu código de verificación de correo en Cannamente es:"
+msgstr "Use this verification code to confirm your email on Cannamente."
+
+msgid "Introdúcelo en la ventana abierta del navegador para confirmar tu cuenta. El código caduca pronto, así que no tardes."
+msgstr "Enter the code in the browser window where you signed up. The code expires soon."
+
+msgid "Para confirmar tu cuenta en Cannamente, abre el siguiente enlace:"
+msgstr "Open the link below to confirm your Cannamente account."
+
+msgid "Si no creaste esta cuenta, puedes ignorar este mensaje."
+msgstr "If you didn't create this account, you can ignore this email."
+
+msgid "El equipo de Cannamente"
+msgstr "The Cannamente team"
+
+msgid "Restablece tu contraseña en Cannamente"
+msgstr "Reset your Cannamente password"
+
+msgid "Recibimos una solicitud para restablecer la contraseña de tu cuenta en Cannamente. Para crear una nueva contraseña, abre el siguiente enlace:"
+msgstr "We received a request to reset your Cannamente password. Open the link below to choose a new password."
+
+msgid "El enlace caduca pronto. Si no solicitaste este cambio, puedes ignorar este mensaje y tu contraseña no será modificada."
+msgstr "The link expires soon. If you didn't request this change, you can ignore this email. Your password will stay the same."
+
+msgid "Confirmar correo"
+msgstr "Confirm email"
+
+msgid "Confirma tu correo"
+msgstr "Confirm your email"
+
+#, python-format
+msgid "Hemos enviado un código a <strong>%(email)s</strong>. Introdúcelo a continuación para activar tu cuenta."
+msgstr "We sent a code to <strong>%(email)s</strong>. Enter it below to activate your account."
+
+msgid "Código de verificación"
+msgstr "Verification code"
+
+msgid "¿No recibiste el código? Revisa tu carpeta de spam o vuelve a intentarlo en unos minutos."
+msgstr "Didn't get the code? Check your spam folder or try again in a few minutes."
+
+msgid "Cancelar"
+msgstr "Cancel"
+
+#, python-format
 msgid ""
 "\n"
 "        Por favor confirma que <strong>%(email)s</strong> es tu dirección de "
 "correo electrónico.\n"
 "        "
-msgstr "Please confirm that <strong>%(email)s</strong> is your email address."
+msgstr ""
+"\n"
+"        Please confirm that <strong>%(email)s</strong> is your email address.\n"
+"        "
 
 msgid "Confirmar"
 msgstr "Confirm"
@@ -159,6 +211,9 @@ msgstr "Verification sent"
 
 msgid "Verifica tu correo"
 msgstr "Verify your email"
+
+msgid "Te hemos enviado un código de verificación a tu correo. Introdúcelo en la página anterior para activar tu cuenta."
+msgstr "We emailed you a verification code. Enter it on the previous page to activate your account."
 
 msgid ""
 "Te hemos enviado un correo de verificación. Por favor revisa tu bandeja de "
