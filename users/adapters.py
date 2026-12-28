@@ -1,3 +1,4 @@
+from allauth.account import app_settings
 from allauth.account.adapter import DefaultAccountAdapter
 
 from .tasks import send_email_task
@@ -14,7 +15,7 @@ class AccountAdapter(DefaultAccountAdapter):
                 html_body = content
                 break
 
-        send_email_task.delay(
+        payload = dict(
             subject=message.subject,
             body=message.body,
             from_email=message.from_email,
@@ -22,3 +23,14 @@ class AccountAdapter(DefaultAccountAdapter):
             html_body=html_body,
             headers=dict(message.extra_headers) if message.extra_headers else None,
         )
+        if context.get('code') and template_prefix in (
+            'account/email/email_confirmation_signup',
+            'account/email/email_confirmation',
+        ):
+            # A delayed worker must not deliver codes long after they expire.
+            send_email_task.apply_async(
+                kwargs=payload,
+                expires=app_settings.EMAIL_VERIFICATION_BY_CODE_TIMEOUT,
+            )
+        else:
+            send_email_task.delay(**payload)

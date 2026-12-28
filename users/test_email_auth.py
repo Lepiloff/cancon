@@ -5,6 +5,7 @@ from django.contrib.auth import get_user_model
 from django.core import mail
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
+from django.utils.translation import override
 
 
 User = get_user_model()
@@ -17,6 +18,23 @@ User = get_user_model()
     ACCOUNT_EMAIL_VERIFICATION='mandatory',
 )
 class AccountAdapterTests(TestCase):
+    @override_settings(ACCOUNT_EMAIL_VERIFICATION_BY_CODE_TIMEOUT=180)
+    def test_code_tasks_expire_with_the_verification_window(self):
+        from users.adapters import AccountAdapter
+
+        email = 'recipient@example.com'
+        for template in ('email_confirmation_signup', 'email_confirmation'):
+            with self.subTest(template=template), mock.patch(
+                'users.adapters.send_email_task.apply_async'
+            ) as enqueue:
+                AccountAdapter().send_mail(
+                    f'account/email/{template}', email,
+                    {'user': User(email=email), 'code': '123456'},
+                )
+                enqueue.assert_called_once()
+                self.assertEqual(enqueue.call_args.kwargs['expires'], 180)
+                self.assertIn('123456', enqueue.call_args.kwargs['kwargs']['body'])
+
     def test_send_mail_enqueues_celery_task(self):
         from users.adapters import AccountAdapter
 
@@ -69,6 +87,49 @@ class AccountAdapterTests(TestCase):
     ACCOUNT_EMAIL_VERIFICATION='mandatory',
 )
 class SignupVerificationFlowTests(TestCase):
+    def test_signup_email_and_code_page_follow_url_language(self):
+        cases = (
+            ('en', 'es', 'Welcome to Cannamente', 'verification code', 'Confirm your email'),
+            ('es', 'en', 'Bienvenido a Cannamente', 'código de verificación', 'Confirma tu correo'),
+        )
+        for lang, browser_lang, subject, body, title in cases:
+            with self.subTest(language=lang), override(lang):
+                client = Client(HTTP_ACCEPT_LANGUAGE=browser_lang)
+                email = f'signup-{lang}@example.com'
+                before = len(mail.outbox)
+                response = client.post(
+                    reverse('account_signup'),
+                    data={
+                        'email': email,
+                        'password1': 'StrongPass!2345',
+                        'password2': 'StrongPass!2345',
+                    },
+                    follow=True,
+                )
+
+                self.assertEqual(len(mail.outbox), before + 1)
+                message = mail.outbox[-1]
+                self.assertEqual(message.to, [email])
+                self.assertIn(subject, message.subject)
+                self.assertIn(body, message.body)
+                self.assertIn(client.session['account_email_verification_code']['code'], message.body)
+                self.assertTemplateUsed(response, 'account/confirm_email_verification_code.html')
+                self.assertContains(response, title)
+                self.assertContains(response, f'<strong>{email}</strong>')
+
+    @override('en')
+    def test_password_reset_email_uses_english_throughout(self):
+        user = User.objects.create_user(email='reset-en@example.com', password='OldPass!1234')
+        EmailAddress.objects.create(user=user, email=user.email, verified=True, primary=True)
+        self.client.post(reverse('account_reset_password'), data={'email': user.email})
+
+        self.assertEqual(len(mail.outbox), 1)
+        sent = mail.outbox[0]
+        self.assertIn('Reset your Cannamente password', sent.subject)
+        self.assertIn('Hello', sent.body)
+        self.assertIn('choose a new password', sent.body)
+        self.assertIn('The Cannamente team', sent.body)
+
     def test_signup_creates_unverified_email_and_sends_confirmation(self):
         client = Client()
         response = client.post(

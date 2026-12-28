@@ -54,6 +54,8 @@ services:
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
       AWS_STORAGE_BUCKET_NAME: ${AWS_STORAGE_BUCKET_NAME}
       POSTGRES_HOST: db
+      # The Budtender stack on this network also publishes the alias "redis".
+      CELERY_BROKER_URL: &canna-broker ${CELERY_BROKER_URL:-redis://canna-redis:6379/0}
     depends_on:
       db:
         condition: service_healthy
@@ -78,7 +80,7 @@ services:
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
       AWS_STORAGE_BUCKET_NAME: ${AWS_STORAGE_BUCKET_NAME}
       POSTGRES_HOST: db
-      CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://redis:6379/0}
+      CELERY_BROKER_URL: *canna-broker
     depends_on:
       db:
         condition: service_healthy
